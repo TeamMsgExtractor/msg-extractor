@@ -11,3 +11,5 @@ ebcdic>=1.1.1,<3
 beautifulsoup4>=4.11.1,<5
 RTFDE>=0.1.1,<0.2
 red-black-tree-mod>=1.20, <=1.23
+# This is the minimum version that I tested that continued to work.
+tinycss2>=1.1.0

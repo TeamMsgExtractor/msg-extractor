@@ -625,7 +625,7 @@ class MessageBase(MSGFile):
                     # converting these to data source types anyways.
                     if tag.get('srcset'):
                         tag['srcset'] = ''
-                    for attr in ('href', 'src', 'data', 'poster', 'background'):
+                    for attr in ('href', 'src', 'data', 'poster', 'background', 'xlink:href'):
                         if attr == 'data' and tag.name.lower() != 'object':
                             continue
                         if isExternalUrl(tag.get(attr, '')):

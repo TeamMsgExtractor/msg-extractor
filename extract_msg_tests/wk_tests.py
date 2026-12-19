@@ -76,6 +76,14 @@ class WkTests(unittest.TestCase):
                     ).encode(),
                 ),
                 (
+                    "xlink",
+                    (
+                        f'<html><body>'
+                        f'<svg><image xlink:href="http://127.0.0.1:{port}/ssrf-xlink"/></svg>'
+                        f'</body></html>'
+                    ).encode(),
+                ),
+                (
                     "img-srcset",
                     (
                         f'<html><body>'
@@ -158,7 +166,15 @@ class WkTests(unittest.TestCase):
                     "css-import-url-escaped",
                     (
                         f'<html><head>'
-                        f'<style>@import url(" \\h\\0074Tp\\ \\:\\/\\/127.0.0.1:{port}/ssrf-import-url-escaped");</style>'
+                        f'<style>@import u\\72l("  \\h\\0074\tTp\\:\\/\\/127.0.0.1:{port}/ssrf-import-url-escaped");</style>'
+                        f'</head><body>test</body></html>'
+                    ).encode(),
+                ),
+                (
+                    "css-import-url-import-escaped",
+                    (
+                        f'<html><head>'
+                        f'<style>@impor\\0074  "h\\ttp://127.0.0.1:{port}/ssrf-import-url-import-escaped";</style>'
                         f'</head><body>test</body></html>'
                     ).encode(),
                 ),
