@@ -4,6 +4,7 @@ __all__ = [
     'MSGPath',
 ]
 
+import functools
 import sys
 
 from pathlib import PurePosixPath
@@ -62,13 +63,20 @@ class MSGPath(PurePosixPath):
         return bool(self.parts)
 
     def __eq__(self, other) -> bool:
-        return str(self).lower() == str(other).lower()
+        if not isinstance(other, MSGPath):
+            other = MSGPath(other)
+        return self.lowerCompare == other.lowerCompare
 
     def __getitem__(self, index: int) -> str:
             return self.parts[index]
 
     def __len__(self) -> int:
         return len(self.parts)
+
+    def __lt__(self, other) -> bool:
+        if not isinstance(other, MSGPath):
+            other = MSGPath(other)
+        return self.lowerCompare < other.lowerCompare
 
     def __str__(self) -> str:
         # Implemented for safety to ensure consistency across versions.
@@ -92,3 +100,7 @@ class MSGPath(PurePosixPath):
                 return True
             except ValueError:
                 return False
+
+    @functools.cached_property
+    def lowerCompare(self) -> str:
+        return str(self).lower()

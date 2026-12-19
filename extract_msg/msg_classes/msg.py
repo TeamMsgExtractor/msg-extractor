@@ -6,6 +6,7 @@ __all__ = [
 ]
 
 
+import bisect
 import codecs
 import copy
 import datetime
@@ -445,9 +446,14 @@ class MSGFile:
         """
         if not self.__existsCache:
             # Get the cache and ensure all names are lowercase.
-            self.__existsCache = self.listDir(True, True, True)
+            self.__existsCache = tuple(sorted(self.listDir(True, True, True)))
 
-        return self.fixPath(filename, prefix) in self.__existsCache
+        #return self.fixPath(filename, prefix) in self.__existsCache
+        # Use binary search to make exists logrithmic as much as possible.
+        path = self.fixPath(filename, prefix)
+        index = bisect.bisect_left(self.__existsCache, path)
+        return index != len(self.__existsCache) and self.__existsCache[index] == path
+
 
     def sExists(self, filename: MSG_PATH, prefix: bool = True) -> bool:
         """

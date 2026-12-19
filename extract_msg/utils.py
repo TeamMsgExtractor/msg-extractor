@@ -71,6 +71,7 @@ import zipfile
 
 import bs4
 import olefile
+import tinycss2
 import tzlocal
 
 from html import escape as htmlEscape
@@ -847,16 +848,26 @@ def isExternalUrl(value: Optional[str]) -> bool:
 
 
 def patchCss(cssData: str) -> str:
-    """
-    Takes the css data and patches out urls from it for security.
+    stylesheet = tinycss2.parse_stylesheet(cssData)
+    queue = collections.deque(stylesheet)
+    while len(queue) > 0:
+        # Order does not matter here, so we are popping from the same side. We might be able to use a regular list but I think deque is faster? Need to test.
+        item = queue.pop()
+        if item.type == 'string' and isExternalUrl(item.value):
+            item.value = ''
+            item.representation = '""'
+        elif item.type == 'url' and isExternalUrl(item.value):
+            item.value = ''
+            item.representation = 'url("")'
+        else:
+            if hasattr(item, 'prelude') and item.prelude:
+                queue.extend(item.prelude)
+            if hasattr(item, 'arguments') and item.arguments:
+                queue.extend(item.arguments)
+            if hasattr(item, 'content') and item.content:
+                queue.extend(item.content)
 
-    Both external ``@import`` rules and external ``url()`` references are
-    removed, as either can make wkhtmltopdf fetch an attacker-chosen resource.
-    ``@import`` is handled first because its string form (``@import "http://..."``)
-    has no ``url()`` wrapper and would otherwise survive.
-    """
-    cssData = constants.re.CSS_IMPORT_EXTERNAL.sub('', cssData)
-    return constants.re.CSS_URL.sub('none', cssData)
+    return ''.join(x.serialize() for x in stylesheet)
 
 
 def prepareFilename(filename: str) -> str:
