@@ -4,86 +4,84 @@ __all__ = [
     'MSGPath',
 ]
 
-import functools
-import sys
+import copy
 
-from pathlib import PurePosixPath
-from typing import Any
+from typing import Tuple
 
 
-class MSGPath(PurePosixPath):
-    def __new__(cls, *args: Any):
-        # Ensure we handle any old-style msg path types as arguments.
-        newArgs = []
-        for item in args:
-            if isinstance(item, tuple) or isinstance(item, list):
-                newArgs += item
-            else:
-                newArgs.append(item)
+class MSGPath:
+    def __init__(self, *items):
+        self.__lowerCompare = ''
+        # If we get an MSGPath as our only item, then we need to copy it and we
+        # are done!
+        if len(items) == 1 and isinstance(items[0], MSGPath):
+            self.__parts = copy.copy(items[0].__parts)
+            self.__lowerCompare = items[0].__lowerCompare
+            self.__str = items[0].__str
+            return
 
-        # We need to handle ensuring that the path is normalized.
-        # First, normalize the slashes.
-        path = str(PurePosixPath(*newArgs)).replace('\\', '/')
-        # Check if the path starts with a / because if it does it needs to go.
-        if path.startswith('//'):
-            path = path[2:]
-        elif path.startswith('/'):
-            path = path[1:]
-
-        # We also could remove a tailing slash but equality ends up the same so
-        # it's not considered important.
-
-        # Now, we have the path as a string and are about to be done. However
-        # our second to last step is to check for invalid characters. If we
-        # find any, throw a hard error.
-        if '!' in path or ':' in path:
-            raise ValueError('Illegal character ("!" or ":") found in MSG path.')
-
-        # Our last one will require us to analyze the parts of the path. As
-        # such, convert the path first then check.
-        pp = PurePosixPath.__new__(cls, path)
-        # Pathlib changed from using __new__ to using __init__ in later
-        # versions, and I don't know how to cleanly handle that so we are using
-        # a very gross method.
-        if sys.version_info[1] > 11:
-            PurePosixPath.__init__(pp, path)
-
-        # Make sure each segment is not more than 31 characters long.
-        if any(len(x) > 31 for x in pp.parts):
-            raise ValueError('Path segments must not be greater than 31 characters.')
-
-        # All good.
-        return pp
-
-    def __init__(self, *args, **kwargs):
-        # No call to super __init__ for compatability.
-        pass
+        # Now, we figure out what types of things we have been given.
+        self.__parts = []
+        self._combineWith(*items)
 
     def __bool__(self) -> bool:
-        return bool(self.parts)
+        return bool(self.__parts)
+
+    def __truediv__(self, other) -> MSGPath:
+        # Merge the two paths into a new object.
+        return self.__class__(self, other)
 
     def __eq__(self, other) -> bool:
         if not isinstance(other, MSGPath):
             other = MSGPath(other)
-        return self.lowerCompare == other.lowerCompare
+        return self.__lowerCompare == other.__lowerCompare
 
     def __getitem__(self, index: int) -> str:
-            return self.parts[index]
+            return self.__parts[index]
 
     def __len__(self) -> int:
-        return len(self.parts)
+        return len(self.__parts)
 
     def __lt__(self, other) -> bool:
         if not isinstance(other, MSGPath):
             other = MSGPath(other)
-        return self.lowerCompare < other.lowerCompare
+        return self.__lowerCompare < other.__lowerCompare
+
+    def __repr__(self) -> str:
+        return f'{self.__class__.__name__}(\'{self}\')'
 
     def __str__(self) -> str:
-        # Implemented for safety to ensure consistency across versions.
-        ret = super().__str__()
-        if ret.endswith('/'):
-            return ret[:-1]
-        return ret
+        return self.__str
+
+    def _combineWith(self, *others, gen = True) -> None:
+        """
+        Internal function used for combining path-like items.
+
+        :param gen: Controls whether properties based on the parts list are
+                    generated at the end of the call.
+        """
+        for item in others:
+            if isinstance(item, MSGPath):
+                self.__parts += item.__parts
+            elif len(item) > 0:
+                if isinstance(item, str):
+                    externalParts = item.replace('\\', '/').split('/')
+                    if len(externalParts) > 1:
+                        self._combineWith(*externalParts, gen = False)
+                    else:
+                        # We need to validate the characters in the string.
+                        if len(item) > 31:
+                            raise ValueError(f'MSG path components cannot excede 31 characters in lengths (got {len(item)}).')
+                        if '!' in item or ':' in item:
+                            raise ValueError('Illegal character ("!" or ":") found in MSG path.')
+                        self.__parts.append(item)
+                elif isinstance(item, (tuple, list)):
+                    self._combineWith(*item, gen = False)
+
+        if gen:
+            self.__str = '/'.join(self.__parts)
+            self.__lowerCompare = self.__str.lower()
+
 
     # I would have used __add__ for this but that might obfuscate wrong usage.
     def add(self, tail: str) -> MSGPath:
@@ -92,15 +90,25 @@ class MSGPath(PurePosixPath):
         """
         return self.__class__(str(self) + tail)
 
-    if sys.version_info[1] == 8:
-        # Basically just use the future feature from pathlib.
-        def is_relative_to(self, *other) -> bool:
-            try:
-                self.relative_to(*other)
-                return True
-            except ValueError:
-                return False
+    def isRelativeTo(self, *other) -> bool:
+        return self.lowerCompare.startswith(MSGPath(*other).lowerCompare + '/')
 
-    @functools.cached_property
+    def relativeTo(self, *other) -> MSGPath:
+        otherPath = MSGPath(*other)
+
+        # First check that we are going relative to anything. If it's blank, we
+        # just leave the path alone entirely.
+        if not otherPath:
+            return self
+
+        if not self.isRelativeTo(otherPath):
+            raise ValueError(f'{self!r} is not relative to {otherPath!r}.')
+        return MSGPath(self.parts[len(otherPath.parts):])
+
+    @property
     def lowerCompare(self) -> str:
-        return str(self).lower()
+        return self.__lowerCompare
+
+    @property
+    def parts(self) -> Tuple[str, ...]:
+        return tuple(self.__parts)

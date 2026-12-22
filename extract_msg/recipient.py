@@ -263,7 +263,7 @@ class Recipient(Generic[_RT]):
             raise ReferenceError('The MSGFile for this Recipient instance has been garbage collected.')
         return tuple(path.relative_to(self.__dir)
                      for path in msg.listDir(streams, storages, False)
-                     if path.is_relative_to(self.__dir))
+                     if path.isRelativeTo(self.__dir))
 
     def slistDir(self, streams: bool = True, storages: bool = False) -> Tuple[str, ...]:
         """

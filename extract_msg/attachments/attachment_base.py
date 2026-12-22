@@ -53,7 +53,7 @@ class AttachmentBase(abc.ABC):
         self.__dir = MSGPath(dir_)
         self.__props = propStore
         self.__namedProperties = NamedProperties(msg.named, self)
-        self.__treePath = msg.treePath + [weakref.ref(self)]
+        self.__treePath = tuple(list(msg.treePath) + [weakref.ref(self)])
 
     def _getTypedAs(self, _id: str, overrideClass = None, preserveNone: bool = True):
         """
@@ -439,13 +439,13 @@ class AttachmentBase(abc.ABC):
             raise ReferenceError('The MSGFile for this Attachment instance has been garbage collected.')
         return tuple(path.relative_to(self.__dir)
                     for path in msg.listDir(streams, storages, False)
-                    if path.is_relative_to(self.__dir))
+                    if path.isRelativeTo(self.__dir))
 
     def slistDir(self, streams: bool = True, storages: bool = False) -> Tuple[str, ...]:
         """
         Like listDir, except it returns the paths as strings.
         """
-        return Tuple(str(path) for path in self.listDir(streams, storages))
+        return tuple(str(path) for path in self.listDir(streams, storages))
 
     @abc.abstractmethod
     def save(self, **kwargs) -> SAVE_TYPE:
@@ -715,7 +715,7 @@ class AttachmentBase(abc.ABC):
         return self.getStringStream('__substg1.0_3704')
 
     @property
-    def treePath(self) -> List[weakref.ReferenceType[Any]]:
+    def treePath(self) -> Tuple[weakref.ReferenceType[Any], ...]:
         """
         A path, as a tuple of instances, needed to get to this instance through
         the MSGFile-Attachment tree.

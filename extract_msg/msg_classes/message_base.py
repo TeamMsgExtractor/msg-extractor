@@ -30,7 +30,7 @@ from email.message import EmailMessage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.parser import HeaderParser
-from typing import Any, Callable, cast, Dict, List, Optional, Tuple, Type, Union
+from typing import Any, Callable, cast, Dict, Optional, Tuple, Type, Union
 
 from .. import constants
 from .._rtf.create_doc import createDocument
@@ -41,7 +41,7 @@ from ..enums import (
 from ..exceptions import (
         ConversionError, DataNotFoundError, DeencapMalformedData,
         DeencapNotEncapsulated, IncompatibleOptionsError, MimetypeFailureError,
-        WKError
+        StandardViolationError, WKError
     )
 from .msg import MSGFile
 from ..structures.report_tag import ReportTag
@@ -1499,18 +1499,20 @@ class MessageBase(MSGFile):
         return self.__recipientSeparator
 
     @functools.cached_property
-    def recipients(self) -> List[Recipient]:
-        """
-        A list of all recipients.
-        """
-        recipientDirs = []
-        prefixLen = self.prefixLen
-        for dir_ in self.listDir():
-            if dir_[prefixLen].startswith('__recip') and\
-                    dir_[prefixLen] not in recipientDirs:
-                recipientDirs.append(dir_[prefixLen])
+    def recipients(self) -> Tuple[Recipient, ...]:
+        if self.exists('__recip_version1.0_#00000800'):
+            if ErrorBehavior.STANDARDS_VIOLATION not in self.errorBehavior:
+                raise StandardViolationError('MSG Files cannot support recipient IDs above 0x7FF.')
+            logger.error('MSG files cannot support more than 2048 recipients. Ignoring extras.')
 
-        return [Recipient(recipientDir, self, self.recipientTypeClass) for recipientDir in recipientDirs]
+        dirs = []
+        for index in range(2048):
+            if self.exists(dir_ := f'__recip_version1.0_#{index:08X}'):
+                dirs.append(dir_)
+            else:
+                break
+
+        return tuple(Recipient(dir_, self, self.recipientTypeClass) for dir_ in dirs)
 
     @property
     def recipientTypeClass(self) -> Type[enum.IntEnum]:

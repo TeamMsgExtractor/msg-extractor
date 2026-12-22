@@ -13,7 +13,7 @@ import pathlib
 import weakref
 import zipfile
 
-from typing import List, Optional, Type, TYPE_CHECKING, Union
+from typing import Optional, Tuple, Type, TYPE_CHECKING, Union
 
 from .. import constants
 from ..enums import AttachmentType, SaveType
@@ -43,7 +43,7 @@ class SignedAttachment:
         self.__mimetype = mimetype
         self.__msg = makeWeakRef(msg)
         self.__node = node
-        self.__treePath = msg.treePath + [makeWeakRef(self)]
+        self.__treePath = tuple(list(msg.treePath) + [makeWeakRef(self)])
 
         self.__data = b''
         # To add support for embedded MSG files, we are going to completely
@@ -270,7 +270,7 @@ class SignedAttachment:
     shortFilename = name
 
     @property
-    def treePath(self) -> List[weakref.ReferenceType]:
+    def treePath(self) -> Tuple[weakref.ReferenceType, ...]:
         """
         A path, as a tuple of instances, needed to get to this instance through
         the MSGFile-Attachment tree.

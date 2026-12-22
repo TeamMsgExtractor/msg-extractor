@@ -1,7 +1,19 @@
+**0.60.0**
+* Added a shortcut to `MSGPath` to make existing path's being cast return a copy immediately rather than going through extensive processing.
+* Changed attachment and recipient parsing behavior to use iteration of indexes in sequential order. This is the expected behavior of MSG files.
+* Changed attachment and recipient parsing behavior to disallow parsing of items with indexes of 2048 or higher to conform with the standard. Detection of an index of 2048 will raise a `StandardViolationError` unless the proper error behavior has been specified.
+* Fixed a bug with `MSGFile.saveAttachments()` that caused it to error on signed messages due to `SignedAttachment` not having the `hidden` property defined.
+* Changed `MessageBase.recipients`, `MSGFile.attachments`, and `*.treePath` to return tuples instead of lists to prevent modification.
+* Changed `MSGPath` to no longer be a subclass of `pathlib.PurePosixPath`. This mainly comes from the interface not being particularly friendly with subclassing in at least several python versions. This significantly speeds up all path creation functions, and ensures they are all working as expected.
+* Fixed a bug where `MSGPath.relative_to()` and `MSGPath.is_relative_to()` would not properly be case-insensitive.
+* Renamed `MSGPath.relative_to()` and `MSGPath.is_relative_to()` to `MSGPath.relativeTo()` and `MSGPath.isRelativeTo()`, respectively, to better conform with module naming.
+* Changed behavior of `MSGFile.listDir()` to attempt to pull cache from parent before trying to generate the cache from `olefile`. This helps significantly speed up processing, especially for files with many attachments.
+* Changed behavior of `MSGFile.listDir()` to cache calls with `includePrefix = True` and then filter the result when calling with `includePrefix = False`.
+
 **v0.59.0**
 * [[Advisory GHSA-qg27-jv97-242w](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-qg27-jv97-242w)] [[Advisory GHSA-8292-9cxc-2jwx](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-8292-9cxc-2jwx)] [[Advisory GHSA-pp9j-qhj9-8r9h](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-pp9j-qhj9-8r9h)] [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Etc...]] Reworked current patch method for all vulnerabilities related to [GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp). This is achieved through the use of a CSS parser which is then used to specifically search for external URLs and remove them before serializing the CSS back into a string. All prior patches are confirmed to work as expected, and all new advisories have been patched. Additionally, a new way to circumvent the filters for HTML attributes was discovered in the form of `xlink:href` which is now accounted for.
-* Changed the way `MSGPath.__eq__()` works to use a cached lowercase version of the path so it is not generating every time a comparison is performed. This gives a decent speed up to `MSGBase.exists()`.
-* Changed `MSGBase.exists()` to use binary search instead of linear search. This should help on files with many streams and/or storages. It should also help with files that require `MSGBase.exists()` to be called many times.
+* Changed the way `MSGPath.__eq__()` works to use a cached lowercase version of the path so it is not generating every time a comparison is performed. This gives a decent speed up to `MSGFile.exists()`.
+* Changed `MSGFile.exists()` to use binary search instead of linear search. This should help on files with many streams and/or storages. It should also help with files that require `MSGFile.exists()` to be called many times.
 * Removed all regular expressions related to CSS from constants as they were unneeded.
 
 **v0.58.3**
@@ -13,15 +25,15 @@
 * Fixed an issue where the code for `MSGPath` was using a feature added in 3.9.
 
 **v0.58.1**
-* [[TeamMsgExtractor #493](https://github.com/TeamMsgExtractor/msg-extractor/issues/493)] Fixed unable to open embedded msg files due to `MSGBase.prefixList` still being used after it was removed.
-* Corrected the typing signature of `MSGBase.prefix`.
+* [[TeamMsgExtractor #493](https://github.com/TeamMsgExtractor/msg-extractor/issues/493)] Fixed unable to open embedded msg files due to `MSGFile.prefixList` still being used after it was removed.
+* Corrected the typing signature of `MSGFile.prefix`.
 
 **v0.58.0**
-* Changed module to primarily use `MSGPath` for pathing. All functions still except string paths or list paths, they now just also accept `MSGPath` and use it under the hood for path conversions. With this, some functions have been changed to specifically return `MSGPath` rather than list and string versions of paths. Removed: `MSGBase.prefixList`, `utils.inputToMsgPath()`, and `utils.msgPathToString()`. Modified: `*.fixPath()`, `*.listDir()`, and `MSGBase.prefix`.
+* Changed module to primarily use `MSGPath` for pathing. All functions still except string paths or list paths, they now just also accept `MSGPath` and use it under the hood for path conversions. With this, some functions have been changed to specifically return `MSGPath` rather than list and string versions of paths. Removed: `MSGFile.prefixList`, `utils.inputToMsgPath()`, and `utils.msgPathToString()`. Modified: `*.fixPath()`, `*.listDir()`, and `MSGFile.prefix`.
 * Changed setup to use `find_packages()` to try and get ahead of deprecation and ensure all files are distributed correctly.
 * Fixed `MSGFile.existsTypedProperty()` to actually do what it says it will do. Previous code had it not checking if the right directory was being searched when `location` was specified.
 * Changed `MSGFile.sExists()` to correctly detect *only* the valid string stream type for the MSG file instead of unconditionally checking both types.
-* Re-added `extract_msg.constants.PROPERTIES` which was removed for unknown reasons in an earlier version (0.42.0). `MSGBase.saveRaw()` appears to have been non-functional since then.
+* Re-added `extract_msg.constants.PROPERTIES` which was removed for unknown reasons in an earlier version (0.42.0). `MSGFile.saveRaw()` appears to have been non-functional since then.
 
 **v0.57.1**
 * [[TeamMsgExtractor #489](https://github.com/TeamMsgExtractor/msg-extractor/issues/489)] Fix an issue where `MessageSignedBase.body` would raise an error when the plain text body was not utf-8 encoded bytes. This error was due to `extract_msg.utils.unwrapMultipart()` accidentally returning the plain text body as bytes instead of string.
