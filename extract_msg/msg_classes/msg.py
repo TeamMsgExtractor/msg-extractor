@@ -805,7 +805,9 @@ class MSGFile:
         else:
             tmp = self.getStream(filename.add('001E'), prefix = False)
 
-        return None if tmp is None else tmp.decode(self.stringEncoding)
+        # Some writers include the terminating null character in the stream.
+        # It is not part of the string, so remove it.
+        return None if tmp is None else tmp.decode(self.stringEncoding).rstrip('\x00')
 
     def getStringStreamAs(self, streamID: MSG_PATH, overrideClass: OVERRIDE_CLASS[_T]) -> Optional[_T]:
         """
