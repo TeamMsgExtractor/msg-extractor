@@ -37,6 +37,7 @@ __all__ = [
     'rtfSanitizeHtml',
     'rtfSanitizePlain',
     'setupLogging',
+    'stripHtml',
     'stripRtf',
     'tryGetMimetype',
     'unsignedToSignedInt',
@@ -662,6 +663,23 @@ def isEncapsulatedRtf(inp: bytes) -> bool:
     return b'\\fromhtml' in inp
 
 
+def isExternalUrl(value: Optional[str]) -> bool:
+    """
+    Whether a URL attribute value points at an external http(s) resource.
+
+    The leading whitespace and control characters, and the interior tab/CR/LF,
+    that HTML URL parsing discards are removed before the scheme is tested, so a
+    value such as ``" http://..."`` (a leading space defeats a plain
+    ``startswith('http')``) is still detected as external.
+    """
+    if not value:
+        return False
+    normalized = constants.re.EXTERNAL_URL_IGNORED_CHARS.sub('', value)
+    # Normally we would just check "http://" or "https://" but a lot of systems
+    # support frankly ridiculous variations like "http:" or even just "://".
+    return normalized.lower().startswith(('http', ':', '/', '\\'))
+
+
 def makeWeakRef(obj: Optional[_T]) -> Optional[weakref.ReferenceType[_T]]:
     """
     Attempts to return a weak reference to the object, returning None if not
@@ -832,23 +850,11 @@ def parseType(_type: int, stream: Union[int, bytes], encoding: str, extras: Sequ
     return value
 
 
-def isExternalUrl(value: Optional[str]) -> bool:
-    """
-    Whether a URL attribute value points at an external http(s) resource.
-
-    The leading whitespace and control characters, and the interior tab/CR/LF,
-    that HTML URL parsing discards are removed before the scheme is tested, so a
-    value such as ``" http://..."`` (a leading space defeats a plain
-    ``startswith('http')``) is still detected as external.
-    """
-    if not value:
-        return False
-    normalized = constants.re.EXTERNAL_URL_IGNORED_CHARS.sub('', value)
-    return normalized.lower().startswith(('http://', 'https://'))
-
-
 def patchCss(cssData: str) -> str:
     stylesheet = tinycss2.parse_stylesheet(cssData)
+    if stylesheet and stylesheet[0].type == 'error' and stylesheet[0].kind == 'invalid':
+        # Attempt to parse as just a style modifier.
+        stylesheet = tinycss2.parse_component_value_list(cssData)
     queue = collections.deque(stylesheet)
     while len(queue) > 0:
         # Order does not matter here, so we are popping from the same side. We might be able to use a regular list but I think deque is faster? Need to test.
@@ -1018,6 +1024,57 @@ def setupLogging(defaultPath = None, defaultLevel = logging.WARN, logfile = None
 
     logging.getLogger().setLevel(defaultLevel)
     return True
+
+
+def stripHtml(htmlBody: bytes, stripExternalLinks = True) -> bytes:
+    """
+    Strips HTML to make it more secure.
+    """
+    bs = bs4.BeautifulSoup(htmlBody, 'html.parser')
+
+    for tag in bs.find_all(True):
+        # We need to check tag.name is valid just in case we end up
+        # iterating over an already decomposed tag.
+        if tag.name and tag.name.lower() != 'a':
+            # Always decompose these, there is no good reason for these.
+            if tag.name.lower() in ('iframe', 'script'):
+                tag.decompose()
+
+            elif tag.name.lower() == 'meta' and tag.get('http-equiv'):
+                if tag.get('http-equiv', '').strip().lower() == 'refresh':
+                    tag.decompose()
+
+            # Strip external files away only if they are not allowed. Each
+            # URL-bearing attribute is checked independently (not as an elif
+            # chain, which only ever stripped one per tag), the value is
+            # normalized first so a leading space or interior tab/newline
+            # cannot smuggle a URL past the check.
+            elif stripExternalLinks:
+                # If anyone can show me a legitimate way for this to appear
+                # in an email with attachments and not just external URLs,
+                # then this can be restored. Extract-msg has no support for
+                # converting these to data source types anyways.
+                if tag.get('srcset'):
+                    tag['srcset'] = ''
+                for attr in ('href', 'src', 'data', 'poster', 'background', 'xlink:href'):
+                    if attr == 'data' and tag.name.lower() != 'object':
+                        continue
+                    if isExternalUrl(tag.get(attr, '')):
+                         tag[attr] = ''
+
+    # SECURITY: Last step, we need to go over all of the css data to ensure
+    # no tracking images ONLY if images are disabled.
+    if stripExternalLinks:
+        # Do main css first.
+        for tag in bs.find_all('style'):
+            if tag.string:
+                tag.string = patchCss(tag.string)
+
+        # Now do style modifiers.
+        for tag in (x for x in bs.self_and_descendants if hasattr(x, 'get') and x.get('style')):
+            tag['style'] = patchCss(tag['style'])
+
+    return bs.encode('utf-8')
 
 
 def stripRtf(rtfBody: bytes) -> bytes:

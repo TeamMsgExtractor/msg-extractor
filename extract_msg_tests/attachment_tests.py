@@ -10,7 +10,8 @@ from typing import Callable, Type, TypeVar
 from .constants import TEST_FILE_DIR
 from extract_msg import enums, MSGFile, openMsg, PropertiesStore
 from extract_msg.attachments import (
-        Attachment, AttachmentBase, BrokenAttachment, UnsupportedAttachment
+        Attachment, AttachmentABC, AttachmentBase, BrokenAttachment,
+        UnsupportedAttachment
     )
 
 
@@ -19,8 +20,8 @@ _T = TypeVar('_T', bound = AttachmentBase)
 
 class AttachmentTests(unittest.TestCase):
     def testBroken(self):
-        attFunction = _forceAttachmentType(BrokenAttachment)
-        with openMsg(TEST_FILE_DIR / 'unicode.msg', initAttachment = attFunction) as msg:
+        attClass = _forceAttachmentTypeClass(BrokenAttachment)
+        with attClass(TEST_FILE_DIR / 'unicode.msg') as msg:
             self.assertEqual(len(msg.attachments), 2)
 
             for att in msg.attachments:
@@ -67,8 +68,8 @@ class AttachmentTests(unittest.TestCase):
                 self.assertIsInstance(att.data, bytes)
 
     def testUnsupported(self):
-        attFunction = _forceAttachmentType(UnsupportedAttachment)
-        with openMsg(TEST_FILE_DIR / 'unicode.msg', initAttachment = attFunction) as msg:
+        attClass = _forceAttachmentTypeClass(UnsupportedAttachment)
+        with attClass(TEST_FILE_DIR / 'unicode.msg') as msg:
             self.assertEqual(len(msg.attachments), 2)
 
             for att in msg.attachments:
@@ -82,10 +83,15 @@ class AttachmentTests(unittest.TestCase):
                     att.getFilename()
 
 
-def _forceAttachmentType(attType: Type[_T]) -> Callable[[MSGFile, str], _T]:
-    def createAttachment(msg: MSGFile, dir_: str) -> _T:
+def _forceAttachmentTypeClass(attType: Type[_T]) -> Type:
+    def initAttachmentFunc(msg: MSGFile, dir_: str) -> _T:
         propertiesStream = msg.getStream([dir_, '__properties_version1.0'])
         propStore = PropertiesStore(propertiesStream, enums.PropertiesType.ATTACHMENT)
         return attType(msg, dir_, propStore)
 
-    return createAttachment
+    class OverrideAttachmentMsg(MSGFile):
+        @property
+        def initAttachmentFunc(self) -> Callable[[MSGFile, str], AttachmentABC]:
+            return initAttachmentFunc
+
+    return OverrideAttachmentMsg

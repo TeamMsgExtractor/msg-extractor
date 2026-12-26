@@ -16,6 +16,7 @@ import os
 import pathlib
 import re
 import subprocess
+import warnings
 import zipfile
 
 import bs4
@@ -30,7 +31,7 @@ from email.message import EmailMessage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.parser import HeaderParser
-from typing import Any, Callable, cast, Dict, List, Optional, Tuple, Type, Union
+from typing import Any, Callable, cast, Dict, Optional, Tuple, Type, Union
 
 from .. import constants
 from .._rtf.create_doc import createDocument
@@ -41,7 +42,7 @@ from ..enums import (
 from ..exceptions import (
         ConversionError, DataNotFoundError, DeencapMalformedData,
         DeencapNotEncapsulated, IncompatibleOptionsError, MimetypeFailureError,
-        WKError
+        StandardViolationError, WKError
     )
 from .msg import MSGFile
 from ..structures.report_tag import ReportTag
@@ -49,8 +50,8 @@ from ..recipient import Recipient
 from ..utils import (
         addNumToDir, addNumToZipDir, createZipOpen, decodeRfc2047, findWk,
         htmlSanitize, inputToBytes, inputToString, isEncapsulatedRtf,
-        isExternalUrl, patchCss, prepareFilename, rtfSanitizeHtml,
-        rtfSanitizePlain, stripRtf, validateHtml
+        prepareFilename, rtfSanitizeHtml, rtfSanitizePlain, stripHtml,
+        stripRtf, validateHtml
     )
 
 
@@ -160,9 +161,13 @@ class MessageBase(MSGFile):
             self.__headerInit = False
             self.__recipientSeparator: str = kwargs.get('recipientSeparator', ';')
             self.__deencap = kwargs.get('deencapsulationFunc')
+            if self.__deencap is not None:
+                warnings.warn('Using `deencapsulationFunc` through the constructor is no longer supported. Use subclassing and override the `.deencapsulationFunc` property.', DeprecationWarning)
+
             self.header
 
-            # This variable keeps track of what the new line character should be.
+            # This variable keeps track of what the new line character should
+            # be.
             self._crlf = '\n'
             try:
                 self.body
@@ -345,9 +350,9 @@ class MessageBase(MSGFile):
         if rtfBody:
             bodyType = DeencapType(bodyType)
             if bodyType == DeencapType.PLAIN:
-                if self.__deencap:
+                if self.deencapsulationFunc:
                     try:
-                        return self.__deencap(rtfBody, DeencapType.PLAIN)
+                        return self.deencapsulationFunc(rtfBody, DeencapType.PLAIN)
                     except DeencapMalformedData:
                         logger.exception('Custom deencapsulation function reported encapsulated data was malformed.')
                     except DeencapNotEncapsulated:
@@ -356,9 +361,9 @@ class MessageBase(MSGFile):
                     if self.deencapsulatedRtf and self.deencapsulatedRtf.content_type == 'text':
                         return self.deencapsulatedRtf.text
             else:
-                if self.__deencap:
+                if self.deencapsulationFunc:
                     try:
-                        return self.__deencap(rtfBody, DeencapType.HTML)
+                        return self.deencapsulationFunc(rtfBody, DeencapType.HTML)
                     except DeencapMalformedData:
                         logger.exception('Custom deencapsulation function reported encapsulated data was malformed.')
                     except DeencapNotEncapsulated:
@@ -606,44 +611,7 @@ class MessageBase(MSGFile):
         # cannot otherwise definitively be disabled in the HTML body. The most
         # notable is iframe which is unlikely to have a legitamate use case in
         # an email, unlike an image.
-        bs = bs4.BeautifulSoup(htmlBody, 'html.parser')
-        for tag in bs.self_and_descendants:
-            if tag.name and tag.name.lower() != 'a':
-                # Always decompose these, there is no good reason for these.
-                if tag.name.lower() in ('iframe', 'script'):
-                    tag.decompose()
-
-                # Strip external files away only if they are not allowed. Each
-                # URL-bearing attribute is checked independently (not as an
-                # elif chain, which only ever stripped one per tag), the value
-                # is normalized first so a leading space or interior tab/newline
-                # cannot smuggle a URL past the check.
-                elif not wkAllowExternalFiles:
-                    # If anyone can show me a legitimate way for this to appear
-                    # in an email with attachments and not just external URLs,
-                    # then this can be restored. Extract-msg has no support for
-                    # converting these to data source types anyways.
-                    if tag.get('srcset'):
-                        tag['srcset'] = ''
-                    for attr in ('href', 'src', 'data', 'poster', 'background', 'xlink:href'):
-                        if attr == 'data' and tag.name.lower() != 'object':
-                            continue
-                        if isExternalUrl(tag.get(attr, '')):
-                            tag[attr] = ''
-
-        # SECURITY: Last step, we need to go over all of the css data to ensure
-        # no tracking images ONLY if images are disabled.
-        if not wkAllowExternalFiles:
-            # Do main css first.
-            for tag in bs.find_all('style'):
-                if tag.string:
-                    tag.string = patchCss(tag.string)
-
-            # Now do style modifiers.
-            for tag in (x for x in bs.self_and_descendants if hasattr(x, 'get') and x.get('style')):
-                tag['style'] = patchCss(tag['style'])
-
-        htmlBody = bs.encode('utf-8')
+        htmlBody = stripHtml(htmlBody, not wkAllowExternalFiles)
 
         # We call the program to convert the html, but give tell it the data
         # will go in and come out through stdin and stdout, respectively. This
@@ -1224,6 +1192,10 @@ class MessageBase(MSGFile):
         return None
 
     @property
+    def deencapsulationFunc(self) -> Optional[Callable[[bytes, DeencapType], bytes]]:
+        return self.__deencap
+
+    @property
     def defaultFolderName(self) -> str:
         """
         Generates the default name of the save folder.
@@ -1398,7 +1370,7 @@ class MessageBase(MSGFile):
         # Get a list of image tags to see if we can inject into. If the source
         # of an image starts with "cid:" that means it is one of the attachments
         # and is using the content id of that attachment.
-        tags = (tag for tag in soup.findAll('img') if tag.get('src') and tag.get('src').startswith('cid:'))
+        tags = (tag for tag in soup.find_all('img') if tag.get('src', '').startswith('cid:'))
 
         for tag in tags:
             # Iterate through the attachments until we get the right one.
@@ -1499,18 +1471,20 @@ class MessageBase(MSGFile):
         return self.__recipientSeparator
 
     @functools.cached_property
-    def recipients(self) -> List[Recipient]:
-        """
-        A list of all recipients.
-        """
-        recipientDirs = []
-        prefixLen = self.prefixLen
-        for dir_ in self.listDir():
-            if dir_[prefixLen].startswith('__recip') and\
-                    dir_[prefixLen] not in recipientDirs:
-                recipientDirs.append(dir_[prefixLen])
+    def recipients(self) -> Tuple[Recipient, ...]:
+        if self.exists('__recip_version1.0_#00000800'):
+            if ErrorBehavior.STANDARDS_VIOLATION not in self.errorBehavior:
+                raise StandardViolationError('MSG Files cannot support recipient IDs above 0x7FF.')
+            logger.error('MSG files cannot support more than 2048 recipients. Ignoring extras.')
 
-        return [Recipient(recipientDir, self, self.recipientTypeClass) for recipientDir in recipientDirs]
+        dirs = []
+        for index in range(2048):
+            if self.exists(dir_ := f'__recip_version1.0_#{index:08X}'):
+                dirs.append(dir_)
+            else:
+                break
+
+        return tuple(Recipient(dir_, self, self.recipientTypeClass) for dir_ in dirs)
 
     @property
     def recipientTypeClass(self) -> Type[enum.IntEnum]:

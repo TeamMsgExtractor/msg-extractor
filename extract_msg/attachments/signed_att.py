@@ -13,8 +13,9 @@ import pathlib
 import weakref
 import zipfile
 
-from typing import List, Optional, Type, TYPE_CHECKING, Union
+from typing import Optional, Tuple, Type, TYPE_CHECKING, Union
 
+from .attachment_abc import AttachmentABC
 from .. import constants
 from ..enums import AttachmentType, SaveType
 from ..open_msg import openMsg
@@ -29,7 +30,7 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 
-class SignedAttachment:
+class SignedAttachment(AttachmentABC):
     def __init__(self, msg, data: bytes, name: str, mimetype: str, node: email.message.Message):
         """
         :param msg: The MSGFile instance this attachment is associated with.
@@ -43,7 +44,7 @@ class SignedAttachment:
         self.__mimetype = mimetype
         self.__msg = makeWeakRef(msg)
         self.__node = node
-        self.__treePath = msg.treePath + [makeWeakRef(self)]
+        self.__treePath = tuple(list(msg.treePath) + [makeWeakRef(self)])
 
         self.__data = b''
         # To add support for embedded MSG files, we are going to completely
@@ -103,6 +104,12 @@ class SignedAttachment:
                     raise FileExistsError(f'Could not create the specified file because it already exists ("{fullFilename}").')
 
         return fullFilename
+
+    def getMimetype(self) -> str:
+        """
+        The reported mimetype of the attachment.
+        """
+        return self.__mimetype
 
     def save(self, **kwargs) -> constants.SAVE_TYPE:
         """
@@ -206,10 +213,8 @@ class SignedAttachment:
         return self.__asBytes
 
     @property
-    def contentID(self) -> None:
+    def cid(self) -> None:
         return None
-
-    cid = contentID
 
     @property
     def data(self) -> Union[bytes, MSGFile]:
@@ -219,33 +224,11 @@ class SignedAttachment:
         return self.__data
 
     @property
-    def dataType(self) -> Optional[Type[type]]:
-        """
-        The class that the data type will use, if it can be retrieved.
-
-        This is a safe way to do type checking on data before knowing if it will
-        raise an exception. Returns ``None`` if no data will be returns or if an
-        exception will be raised.
-        """
-        try:
-            return None if self.data is None else self.data.__class__
-        except Exception:
-            # All exceptions that accessing data would cause should be silenced.
-            return None
-
-    @property
     def emailMessage(self) -> email.message.Message:
         """
         The email Message instance that is the source for this attachment.
         """
         return self.__node
-
-    @property
-    def mimetype(self) -> str:
-        """
-        The reported mimetype of the attachment.
-        """
-        return self.__mimetype
 
     @property
     def msg(self) -> MSGFile:
@@ -270,7 +253,7 @@ class SignedAttachment:
     shortFilename = name
 
     @property
-    def treePath(self) -> List[weakref.ReferenceType]:
+    def treePath(self) -> Tuple[weakref.ReferenceType, ...]:
         """
         A path, as a tuple of instances, needed to get to this instance through
         the MSGFile-Attachment tree.

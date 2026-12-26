@@ -1,16 +1,20 @@
+from __future__ import annotations
+
 __all__ = [
     'MessageSignedBase',
 ]
 
 
+import email.message
 import functools
 import html
 import logging
 import re
+import warnings
 
-from typing import Generic, List, Optional, Type, TypeVar
+from typing import Callable, Generic, Optional, Tuple, Type, TypeVar
 
-from ..attachments import AttachmentBase, SignedAttachment
+from ..attachments import AttachmentABC, SignedAttachment
 from ..enums import AttachmentType, DeencapType, ErrorBehavior
 from ..exceptions import StandardViolationError
 from .message_base import MessageBase
@@ -20,7 +24,7 @@ from ..utils import inputToBytes, inputToString, unwrapMultipart
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
-_T = TypeVar('_T')
+_T = TypeVar('_T', bound = AttachmentABC)
 
 
 class MessageSignedBase(MessageBase, Generic[_T]):
@@ -37,10 +41,13 @@ class MessageSignedBase(MessageBase, Generic[_T]):
             for signed attachments.
         """
         self.__sAttCls = signedAttachmentClass
+        if signedAttachmentClass is not SignedAttachment:
+            warnings.warn('Using `signedAttachmentClass` through the constructor is no longer supported. Use subclassing and override the `.signedAttachmentClass` property.', DeprecationWarning)
+
         super().__init__(path, **kwargs)
 
     @functools.cached_property
-    def attachments(self) -> List[_T]:
+    def attachments(self) -> Tuple[_T, ...]:
         """
         A list of all attachments.
 
@@ -57,7 +64,7 @@ class MessageSignedBase(MessageBase, Generic[_T]):
             if ErrorBehavior.STANDARDS_VIOLATION in self.errorBehavior:
                 if len(atts) == 0:
                     logger.error('Standards Violation: Signed message has no attachments.')
-                    return []
+                    return tuple()
                 # If there is at least one attachment, log an error about it
                 # and then try to use the first one.
                 logger.error('Standards Violation: Signed message has more than one attachment. Attempting to use first one.')
@@ -69,7 +76,7 @@ class MessageSignedBase(MessageBase, Generic[_T]):
             # This is unacceptable and the attachment cannot be used.
             if ErrorBehavior.STANDARDS_VIOLATION in self.errorBehavior:
                 logger.error('Standards Violation: Attachment on signed message is unacceptable (not binary).')
-                return []
+                return tuple()
             raise StandardViolationError('Signed messages *must* have a binary attachment. Signed attachments cannot be parsed otherwise.')
 
         # Check the mimetype *directly*. Detection of mimetype through data is
@@ -91,7 +98,7 @@ class MessageSignedBase(MessageBase, Generic[_T]):
         self._signedBody = unwrapped['plain_body']
         self._signedHtmlBody = inputToBytes(unwrapped['html_body'], 'utf-8')
 
-        return [self.__sAttCls(self, **att) for att in unwrapped['attachments']]
+        return tuple(self.__sAttCls(self, **att) for att in unwrapped['attachments'])
 
     @functools.cached_property
     def body(self) -> Optional[str]:
@@ -138,14 +145,14 @@ class MessageSignedBase(MessageBase, Generic[_T]):
         return htmlBody
 
     @functools.cached_property
-    def rawAttachments(self) -> List[AttachmentBase]:
+    def rawAttachments(self) -> Tuple[AttachmentABC, ...]:
         """
         A property to allow access to the non-signed attachments.
         """
         return super().attachments
 
     @property
-    def signedAttachmentClass(self) -> Type[_T]:
+    def signedAttachmentClass(self) -> Callable[[MessageSignedBase, bytes, str, str, email.message.Message], _T]:
         """
         The attachment class used for signed attachments.
         """

@@ -16,6 +16,7 @@ import logging
 import os
 import pathlib
 import struct
+import warnings
 import weakref
 import zipfile
 
@@ -30,12 +31,12 @@ from ..constants import (
         DATE_FORMAT, DT_FORMAT, MSG_PATH, OVERRIDE_CLASS, ps, SAVE_TYPE
     )
 from ..attachments import (
-        AttachmentBase, initStandardAttachment, SignedAttachment
+        AttachmentABC, initStandardAttachment
     )
 from ..encoding import lookupCodePage
 from ..enums import (
-        ErrorBehavior, InsecureFeatures, Importance, Priority, PropertiesType,
-        RetentionFlags, SaveType, Sensitivity, SideEffect
+        AttachmentType, ErrorBehavior, InsecureFeatures, Importance, Priority,
+        PropertiesType, RetentionFlags, SaveType, Sensitivity, SideEffect
     )
 from ..exceptions import (
         ConversionError, InvalidFileFormatError, PrefixError,
@@ -72,11 +73,6 @@ class MSGFile:
             one. Do not set manually unless you know what you are doing.
         :param parentMsg: Used for synchronizing instances of shared objects. Do
             not set this unless you know what you are doing.
-        :param initAttachment: Optional, the method used when creating an
-            attachment for an MSG file. MUST be a function that takes 2
-            arguments (the ``MSGFile`` instance and the directory in the MSG
-            file where the attachment is) and returns an instance of
-            ``AttachmentBase``.
         :param delayAttachments: Optional, delays the initialization of
             attachments until the user attempts to retrieve them. Allows MSG
             files with bad attachments to be initialized so the other data can
@@ -119,7 +115,7 @@ class MSGFile:
         self.__inscFeat: InsecureFeatures = kwargs.get('insecureFeatures', InsecureFeatures.NONE)
         prefix: MSGPath = MSGPath(kwargs.get('prefix', ''))
         self.__parentMsg = makeWeakRef(cast(MSGFile, kwargs.get('parentMsg')))
-        self.__treePath = kwargs.get('treePath', []) + [weakref.ref(self)]
+        self.__treePath = tuple(list(kwargs.get('treePath', [])) + [weakref.ref(self)])
         # Verify it is a valid class.
         if self.__parentMsg and not isinstance(self.__parentMsg(), MSGFile):
             raise TypeError(':param parentMsg: must be an instance of MSGFile or a subclass.')
@@ -129,6 +125,8 @@ class MSGFile:
         # WARNING DO NOT MANUALLY MODIFY PREFIX. Let the program set it.
         self.__path = path
         self.__initAttachmentFunc = kwargs.get('initAttachment', initStandardAttachment)
+        if self.__initAttachmentFunc is not initStandardAttachment:
+            warnings.warn('Using `initAttachment` through the constructor is no longer supported. Use subclassing and override the `.initAttachmentFunc` property.', DeprecationWarning)
         self.__attachmentsDelayed = bool(kwargs.get('delayAttachments', False))
         self.__attachmentsReady = False
         self.__errorBehavior = ErrorBehavior(kwargs.get('errorBehavior', ErrorBehavior.THROW))
@@ -255,6 +253,29 @@ class MSGFile:
 
     def __exit__(self, *_) -> None:
         self.close()
+
+    def _getNearestListDirCache(self, streams: bool, storages: bool) -> Optional[Tuple[MSGPath, ...]]:
+        """
+        Tries to get listDir cache from the nearest parent.
+
+        This method works by going up the weak reference tree and seeing if any of the items have already gotten the correct type of cache in their data. If they do, we use the one closest to this instance to reduce the computations needed to generate the version for this instance.
+
+        If no cache can be found, returns the result of `listDir()` from the parent.
+
+        If this object has no parent, None is returned.
+        """
+        tree = (y for x in reversed(self.treePath) if isinstance(y := x(), MSGFile) and y is not self)
+        currentMsg = None
+        for currentMsg in tree:
+            if (ret := currentMsg.__listDirRes.get((streams, storages, True))) is not None:
+                return ret
+
+        # Whatever the highest MSG file we got is, that's the one we are
+        # forcing to update it's cache.
+        if currentMsg:
+            return currentMsg.listDir(streams, storages)
+        # Our attempts failed, return None.
+        return None
 
     def _getOleEntry(self, filename: MSG_PATH, prefix: bool = True) -> olefile.olefile.OleDirectoryEntry:
         """
@@ -422,7 +443,7 @@ class MSGFile:
         if self.__open:
             if self.attachmentsReady:
                 for attachment in self.attachments:
-                    if attachment.type == 'msg':
+                    if attachment.type == AttachmentType.MSG:
                         attachment.data.close()
 
             if self.__oleOwner:
@@ -497,7 +518,7 @@ class MSGFile:
         foundNumber = 0
         foundStreams = []
         for item in self.listDir():
-            if item.is_relative_to(prefixPath):
+            if item.isRelativeTo(prefixPath):
                 if item[prefixLen].startswith('__substg1.0_' + usableId) and item[prefixLen] not in foundStreams:
                     foundNumber += 1
                     foundStreams.append(item[prefixLen])
@@ -838,18 +859,38 @@ class MSGFile:
         try:
             return self.__listDirRes[(streams, storages, includePrefix)]
         except KeyError:
-            entries = self.__ole.listdir(streams, storages)
-            if not self.__prefix:
-                entries = tuple(MSGPath(*x) for x in entries)
-                self.__listDirRes[(streams, storages, includePrefix)] = entries
+            # All calls not using include prefix should first cache *with*
+            # prefix. This saves time later and reduces calls outside of this
+            # instance.
+            if not includePrefix:
+                entries = self.listDir(streams, storages, True)
+                entries = tuple(x.relativeTo(self.prefix) for x in entries)
+                self.__listDirRes[(streams, storages, False)] = entries
                 return entries
 
-            prefixLength = self.__prefixLen
-            entries = tuple(MSGPath(x) for x in entries if len(x) > prefixLength and MSGPath(x).is_relative_to(self.prefix))
-            if not includePrefix:
-                entries = tuple(x.relative_to(self.prefix) for x in entries)
-            self.__listDirRes[(streams, storages, includePrefix)] = entries
+            # If we are including the prefix, the first step is to try and see
+            # if a parent MSG has a cache already.
+            result = self._getNearestListDirCache(streams, storages)
+            if result:
+                # If we found a cache, we are just going to filter them to the
+                # correct prefix requirement.
+                entries = tuple(x for x in result if x.isRelativeTo(self.prefix))
+            else:
+                # We missed every possible cache hit, so we need to generate it
+                # manually now.
 
+                oleEntries = self._oleListDir(streams, storages)
+                entries = tuple(MSGPath(*x) for x in oleEntries)
+
+            # Filter paths if we have a prefix.
+            prefixLength = self.__prefixLen
+            if prefixLength > 0:
+                entries = tuple(MSGPath(x) for x in entries if len(x) > prefixLength and MSGPath(x).isRelativeTo(self.prefix))
+
+            # Save the cache.
+            self.__listDirRes[(streams, storages, True)] = entries
+
+            # And done, return the result.
             return entries
 
     def slistDir(self, streams: bool = True, storages: bool = False, includePrefix: bool = True) -> Tuple[str, ...]:
@@ -873,8 +914,9 @@ class MSGFile:
             (Default: ``False``)
         """
         for attachment in self.attachments:
-            if not (skipHidden and attachment.hidden):
-                attachment.save(skipHidden = skipHidden, **kwargs)
+            if not skipHidden:
+                if hasattr(attachment, 'hidden') and not attachment.hidden:
+                    attachment.save(skipHidden = skipHidden, **kwargs)
 
     def saveRaw(self, path) -> None:
         # Create a 'raw' folder.
@@ -924,24 +966,20 @@ class MSGFile:
         return (val & 0x40000) != 0
 
     @functools.cached_property
-    def attachments(self) -> Union[List[AttachmentBase], List[SignedAttachment]]:
-        """
-        A list of all attachments.
-        """
-        # Get the attachments.
-        attachmentDirs = []
-        for dir_ in self.listDir(False, True, False):
-            if dir_[0].startswith('__attach') and dir_[0] not in attachmentDirs:
-                attachmentDirs.append(dir_[0])
+    def attachments(self) -> Tuple[AttachmentABC, ...]:
+        if self.exists('__recip_version1.0_#00000800'):
+            if ErrorBehavior.STANDARDS_VIOLATION not in self.errorBehavior:
+                raise StandardViolationError('MSG Files cannot support recipient IDs above 0x7FF.')
+            logger.error('MSG files cannot support more than 2048 recipients. Ignoring extras.')
 
-        attachments = []
+        dirs = []
+        for index in range(2048):
+            if self.exists(dir_ := f'__attach_version1.0_#{index:08X}'):
+                dirs.append(dir_)
+            else:
+                break
 
-        for attachmentDir in attachmentDirs:
-            attachments.append(self.initAttachmentFunc(self, attachmentDir))
-
-        self.__attachmentsReady = True
-
-        return attachments
+        return tuple(self.initAttachmentFunc(self, dir_) for dir_ in dirs)
 
     @property
     def attachmentsDelayed(self) -> bool:
@@ -1067,10 +1105,11 @@ class MSGFile:
         }[self.importance]
 
     @property
-    def initAttachmentFunc(self) -> Callable[[MSGFile, str], AttachmentBase]:
+    def initAttachmentFunc(self) -> Callable[[MSGFile, str], AttachmentABC]:
         """
-        The method for initializing attachments being used, should you need to
-        use it externally for whatever reason.
+        The method used to initialize standard attachments.
+
+        Override this property to change the attachment class that will be used.
         """
         return self.__initAttachmentFunc
 
@@ -1230,7 +1269,7 @@ class MSGFile:
             return self.__stringEncoding
 
     @property
-    def treePath(self) -> List[weakref.ReferenceType[Any]]:
+    def treePath(self) -> Tuple[weakref.ReferenceType[Any], ...]:
         """
         A path, as a list of weak reference to the instances needed to get to
         this instance through the MSGFile-Attachment tree.

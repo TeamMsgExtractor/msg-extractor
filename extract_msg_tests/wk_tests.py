@@ -16,6 +16,7 @@ import pypdf
 
 from .constants import WK_PATH
 from extract_msg.msg_classes.message_base import MessageBase
+from extract_msg.utils import stripHtml
 
 
 class LoopbackHandler(http.server.BaseHTTPRequestHandler):
@@ -63,6 +64,25 @@ class WkTests(unittest.TestCase):
                     (
                         f'<html><body>'
                         f'<iframe src="http://127.0.0.1:{port}/ssrf-iframe"'
+                        f' width="600" height="200"></iframe>'
+                        f'</body></html>'
+                    ).encode(),
+                ),
+                (
+                    "refresh",
+                    (
+                        f'<html><body>'
+                        f'<meta http-equiv="REFRESH" content="0; url=http://127.0.0.1:{port}/refresh">'
+                        f'</body></html>'
+                    ).encode(),
+                ),
+                (
+                    "double-iframe",
+                    (
+                        f'<html><body>'
+                        f'<iframe src="http://127.0.0.1:{port}/ssrf-iframe1"'
+                        f' width="600" height="200"><b>/b></iframe>'
+                        f'<iframe src="http://127.0.0.1:{port}/ssrf-iframe2"'
                         f' width="600" height="200"></iframe>'
                         f'</body></html>'
                     ).encode(),
@@ -178,6 +198,26 @@ class WkTests(unittest.TestCase):
                         f'</head><body>test</body></html>'
                     ).encode(),
                 ),
+                (
+                    "mangled",
+                    (
+                        f'<html><body>'
+                        f'<img src="http://127.0.0.1:{port}/ssrf-unmangled">'
+                        f'<img src="http:127.0.0.1:{port}/ssrf-mangled1">'
+                        f'<img src="http:/127.0.0.1:{port}/ssrf-mangled2">'
+                        f'<img src=":127.0.0.1:{port}/ssrf-mangled3">'
+                        f'<img src=":/127.0.0.1:{port}/ssrf-mangled4">'
+                        f'<img src="://127.0.0.1:{port}/ssrf-mangled5">'
+                        f'<img src="http:\\\\\\\\127.0.0.1:{port}/ssrf-mangled6">'
+                        f'<img src="http:\\\\127.0.0.1:{port}/ssrf-mangled7">'
+                        f'<img src="http:// 127.0.0.1:{port}/ssrf-mangled8">'
+                        f'<img src="/127.0.0.1:{port}/ssrf-mangled9">'
+                        f'<img src="//127.0.0.1:{port}/ssrf-mangled10">'
+                        f'<img src="http/127.0.0.1:{port}/ssrf-mangled11">'
+                        f'<img src="http//127.0.0.1:{port}/ssrf-mangled12">'
+                        f'</body></html>'
+                    ).encode(),
+                ),
             ]
 
             # We want to run all of the tests really quickly and then evaluate
@@ -190,6 +230,8 @@ class WkTests(unittest.TestCase):
             server.shutdown()
 
         for result in results:
+            with self.subTest(f'{result["label"]} url survived'):
+                self.assertFalse(b'127.0' in stripHtml(result["html"], True))
             with self.subTest(f'{result["label"]} request seen'):
                 self.assertListEqual(result['requests_seen'], [])
             with self.subTest(f'{result["label"]} secret injected'):
@@ -205,9 +247,11 @@ def run_vector(label: str, html: bytes, port: int, handler_cls) -> dict:
     try:
         pdf = probe.getSavePdfBody(WK_PATH)
     except Exception as e:
+        # We need to set these no matter what, because even an exception could possibly mean a data leak.
         return {
             "label": label,
-            "requests_seen": [],
+            "html": html,
+            "requests_seen": list(handler_cls.requests_seen),
             "secret_in_pdf": False,
             "pdf_bytes": 0,
             "error": str(e),
@@ -232,6 +276,7 @@ def run_vector(label: str, html: bytes, port: int, handler_cls) -> dict:
 
     return {
         "label": label,
+        "html": html,
         "requests_seen": requests_hit,
         "secret_in_pdf": secret_in_pdf,
         "pdf_bytes": len(pdf),
