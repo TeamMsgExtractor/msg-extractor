@@ -16,6 +16,7 @@ import logging
 import os
 import pathlib
 import struct
+import warnings
 import weakref
 import zipfile
 
