@@ -6,9 +6,10 @@ __all__ = [
 from typing import TypeVar
 
 from .message_signed_base import MessageSignedBase
+from ..attachments import AttachmentABC
 
 
-_T = TypeVar('_T')
+_T = TypeVar('_T', bound = AttachmentABC)
 
 
 class MessageSigned(MessageSignedBase[_T]):

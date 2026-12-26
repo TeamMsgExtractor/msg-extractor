@@ -8,7 +8,6 @@ __all__ = [
 
 import abc
 import datetime
-import functools
 import logging
 import os
 import pathlib
@@ -16,9 +15,10 @@ import weakref
 
 from functools import cached_property
 from typing import (
-        Any, List, Optional, Tuple, Type, TYPE_CHECKING, TypeVar, Union
+        Any, List, Optional, Tuple, TYPE_CHECKING, TypeVar, Union
     )
 
+from .attachment_abc import AttachmentABC
 from ..constants import MSG_PATH, OVERRIDE_CLASS, SAVE_TYPE
 from ..enums import AttachmentType
 from ..msg_path import MSGPath
@@ -37,7 +37,7 @@ logger.addHandler(logging.NullHandler())
 _T = TypeVar('_T')
 
 
-class AttachmentBase(abc.ABC):
+class AttachmentBase(AttachmentABC):
     """
     The base class for all standard Attachments used by the module.
     """
@@ -240,6 +240,12 @@ class AttachmentBase(abc.ABC):
         If the filename starts with "UnknownFilename" then there is no guarantee
         that the files will have exactly the same filename.
         """
+
+    def getMimetype(self) -> Optional[str]:
+        """
+        The content-type mime header of the attachment, if specified.
+        """
+        return tryGetMimetype(self, self.getStringStream('__substg1.0_370E'))
 
     def getMultipleBinary(self, filename: MSG_PATH) -> Optional[List[bytes]]:
         """
@@ -525,13 +531,6 @@ class AttachmentBase(abc.ABC):
         return clsid
 
     @property
-    def contentId(self) -> Optional[str]:
-        """
-        Alias of :attr:`cid`.
-        """
-        return self.cid
-
-    @property
     def createdAt(self) -> Optional[datetime.datetime]:
         """
         Alias of :attr:`creationTime`.
@@ -554,23 +553,8 @@ class AttachmentBase(abc.ABC):
         Returns ``None`` if there is no data to save.
         """
 
-    @cached_property
-    def dataType(self) -> Optional[Type[object]]:
-        """
-        The class that the data type will use, if it can be retrieved.
-
-        This is a safe way to do type checking on data before knowing if it will
-        raise an exception. Returns ``None`` if no data will be returned or if
-        an exception will be raised.
-        """
-        try:
-            return None if self.data is None else self.data.__class__
-        except Exception:
-            # All exceptions that accessing data would cause should be silenced.
-            return None
-
     @property
-    def dir(self) -> str:
+    def dir(self) -> MSGPath:
         """
         Returns the directory inside the MSG file where the attachment is
         located.
@@ -636,13 +620,6 @@ class AttachmentBase(abc.ABC):
         """
         return self.getStringStream('__substg1.0_370D')
 
-    @cached_property
-    def mimetype(self) -> Optional[str]:
-        """
-        The content-type mime header of the attachment, if specified.
-        """
-        return tryGetMimetype(self, self.getStringStream('__substg1.0_370E'))
-
     @property
     def modifiedAt(self) -> Optional[datetime.datetime]:
         """
@@ -662,13 +639,17 @@ class AttachmentBase(abc.ABC):
             raise ReferenceError('The MSGFile for this Attachment instance has been garbage collected.')
         return msg
 
-    @cached_property
+    @property
     def name(self) -> Optional[str]:
         """
         The best name available for the file.
 
         Uses long filename before short.
         """
+        return self._name
+
+    @cached_property
+    def _name(self) -> Optional[str]:
         if self.type is AttachmentType.MSG:
             if self.displayName:
                 return self.displayName + '.msg'
@@ -715,16 +696,9 @@ class AttachmentBase(abc.ABC):
         return self.getStringStream('__substg1.0_3704')
 
     @property
-    def treePath(self) -> Tuple[weakref.ReferenceType[Any], ...]:
+    def treePath(self) -> Tuple[weakref.ReferenceType, ...]:
         """
         A path, as a tuple of instances, needed to get to this instance through
         the MSGFile-Attachment tree.
         """
         return self.__treePath
-
-    @property
-    @abc.abstractmethod
-    def type(self) -> AttachmentType:
-        """
-        An enum value that identifies the type of attachment.
-        """

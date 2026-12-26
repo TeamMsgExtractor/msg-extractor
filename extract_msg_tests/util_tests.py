@@ -49,12 +49,16 @@ class UtilTests(unittest.TestCase):
             ' http://evil/x',          # leading space (the fixed gap)
             '\t\n http://evil/x',      # leading control characters
             'ht\ttp://evil/x',         # interior tab, discarded by URL parsing
+            'http:evil/x',             # This really shouldn't be, but it works.
+            '://evil/x',
+            '/test',
+            '\\test',
         )
         nonExternal = (
             '',
             'cid:logo',
             'image.png',
-            '/relative/path',
+            'relative/path',
             'data:image/png;base64,AAAA',
             'mailto:a@b.c',
         )

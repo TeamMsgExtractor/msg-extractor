@@ -11,6 +11,7 @@ __all__ = [
 
     # Classes.
     'Attachment',
+    'AttachmentABC',
     'AttachmentBase',
     'BrokenAttachment',
     'CustomAttachmentHandler',
@@ -26,6 +27,7 @@ __all__ = [
 
 
 from . import custom_att_handler
+from .attachment_abc import AttachmentABC
 from .attachment import Attachment
 from .attachment_base import AttachmentBase
 from .broken_att import BrokenAttachment

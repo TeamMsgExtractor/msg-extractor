@@ -30,12 +30,12 @@ from ..constants import (
         DATE_FORMAT, DT_FORMAT, MSG_PATH, OVERRIDE_CLASS, ps, SAVE_TYPE
     )
 from ..attachments import (
-        AttachmentBase, initStandardAttachment, SignedAttachment
+        AttachmentABC, initStandardAttachment
     )
 from ..encoding import lookupCodePage
 from ..enums import (
-        ErrorBehavior, InsecureFeatures, Importance, Priority, PropertiesType,
-        RetentionFlags, SaveType, Sensitivity, SideEffect
+        AttachmentType, ErrorBehavior, InsecureFeatures, Importance, Priority,
+        PropertiesType, RetentionFlags, SaveType, Sensitivity, SideEffect
     )
 from ..exceptions import (
         ConversionError, InvalidFileFormatError, PrefixError,
@@ -72,11 +72,6 @@ class MSGFile:
             one. Do not set manually unless you know what you are doing.
         :param parentMsg: Used for synchronizing instances of shared objects. Do
             not set this unless you know what you are doing.
-        :param initAttachment: Optional, the method used when creating an
-            attachment for an MSG file. MUST be a function that takes 2
-            arguments (the ``MSGFile`` instance and the directory in the MSG
-            file where the attachment is) and returns an instance of
-            ``AttachmentBase``.
         :param delayAttachments: Optional, delays the initialization of
             attachments until the user attempts to retrieve them. Allows MSG
             files with bad attachments to be initialized so the other data can
@@ -129,6 +124,8 @@ class MSGFile:
         # WARNING DO NOT MANUALLY MODIFY PREFIX. Let the program set it.
         self.__path = path
         self.__initAttachmentFunc = kwargs.get('initAttachment', initStandardAttachment)
+        if self.__initAttachmentFunc is not initStandardAttachment:
+            warnings.warn('Using `initAttachment` through the constructor is no longer supported. Use subclassing and override the `.initAttachmentFunc` property.', DeprecationWarning)
         self.__attachmentsDelayed = bool(kwargs.get('delayAttachments', False))
         self.__attachmentsReady = False
         self.__errorBehavior = ErrorBehavior(kwargs.get('errorBehavior', ErrorBehavior.THROW))
@@ -445,7 +442,7 @@ class MSGFile:
         if self.__open:
             if self.attachmentsReady:
                 for attachment in self.attachments:
-                    if attachment.type == 'msg':
+                    if attachment.type == AttachmentType.MSG:
                         attachment.data.close()
 
             if self.__oleOwner:
@@ -968,7 +965,7 @@ class MSGFile:
         return (val & 0x40000) != 0
 
     @functools.cached_property
-    def attachments(self) -> Union[Tuple[AttachmentBase, ...], Tuple[SignedAttachment, ...]]:
+    def attachments(self) -> Tuple[AttachmentABC, ...]:
         if self.exists('__recip_version1.0_#00000800'):
             if ErrorBehavior.STANDARDS_VIOLATION not in self.errorBehavior:
                 raise StandardViolationError('MSG Files cannot support recipient IDs above 0x7FF.')
@@ -1107,10 +1104,11 @@ class MSGFile:
         }[self.importance]
 
     @property
-    def initAttachmentFunc(self) -> Callable[[MSGFile, str], AttachmentBase]:
+    def initAttachmentFunc(self) -> Callable[[MSGFile, str], AttachmentABC]:
         """
-        The method for initializing attachments being used, should you need to
-        use it externally for whatever reason.
+        The method used to initialize standard attachments.
+
+        Override this property to change the attachment class that will be used.
         """
         return self.__initAttachmentFunc
 
