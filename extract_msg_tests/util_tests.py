@@ -13,6 +13,16 @@ from extract_msg.msg_classes import MessageBase
 
 
 class UtilTests(unittest.TestCase):
+    def test_decodeRfc2047_charsetFallback(self):
+        # GB2312-labelled header containing GBK-only bytes (same vector as
+        # message_tests.testGbkFallbackDisplayName).
+        self.assertEqual(
+            utils.decodeRfc2047('=?gb2312?B?6pCzydXCKG1heGNoZW4p?='),
+            '陳成章(maxchen)',
+        )
+        # Unknown charset falls back cleanly instead of raising LookupError.
+        self.assertEqual(utils.decodeRfc2047('=?no-such-codec?B?YWJj?='), 'abc')
+
     def test_dictGetCasedKey(self):
         caseDict = {'hello': 1, 'HeUtQjWkW': 2}
 
