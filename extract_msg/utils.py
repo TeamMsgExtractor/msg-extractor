@@ -78,7 +78,7 @@ import tzlocal
 from html import escape as htmlEscape
 from typing import (
         Any, AnyStr, Callable, Dict, Iterable, List, Optional, Sequence,
-        SupportsBytes, TypeVar, TYPE_CHECKING, Union
+        SupportsBytes, Tuple, TypeVar, TYPE_CHECKING, Union
     )
 
 from . import constants
@@ -211,6 +211,16 @@ def createZipOpen(func) -> Callable:
     return _open
 
 
+# Encodings to try when a declared charset fails, keyed by normalised charset name.
+# GBK is a strict superset of GB2312 and accepts the ASCII-range second bytes that
+# GB2312 rejects, so real-world GB2312-labelled headers often decode correctly as GBK.
+_CHARSET_FALLBACKS: Dict[str, Tuple[str, ...]] = {
+    'gb2312': ('gbk', 'cp936'),
+    'gb_2312': ('gbk', 'cp936'),
+    'gb_2312-80': ('gbk', 'cp936'),
+}
+
+
 def decodeRfc2047(encoded: str) -> str:
     """
     Decodes text encoded using the method specified in RFC 2047.
@@ -223,10 +233,24 @@ def decodeRfc2047(encoded: str) -> str:
     #
     # decode_header header will return a string instead of bytes for the first
     # object if the input is not encoded, something that is frustrating.
-    return ''.join(
-        x[0].decode(x[1] or 'raw-unicode-escape') if isinstance(x[0], bytes) else x[0]
-        for x in email.header.decode_header(encoded)
-    )
+    parts: List[str] = []
+    for data, charset in email.header.decode_header(encoded):
+        if not isinstance(data, bytes):
+            parts.append(data)
+            continue
+        encoding = charset or 'raw-unicode-escape'
+        try:
+            parts.append(data.decode(encoding))
+        except (UnicodeDecodeError, LookupError):
+            for fallback in _CHARSET_FALLBACKS.get((charset or '').lower(), ()):
+                try:
+                    parts.append(data.decode(fallback))
+                    break
+                except (UnicodeDecodeError, LookupError):
+                    continue
+            else:
+                parts.append(data.decode('latin-1', 'replace'))
+    return ''.join(parts)
 
 
 def dictGetCasedKey(_dict: Dict[str, Any], key: str) -> str:

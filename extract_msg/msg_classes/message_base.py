@@ -48,10 +48,10 @@ from .msg import MSGFile
 from ..structures.report_tag import ReportTag
 from ..recipient import Recipient
 from ..utils import (
-        addNumToDir, addNumToZipDir, createZipOpen, decodeRfc2047, findWk,
-        htmlSanitize, inputToBytes, inputToString, isEncapsulatedRtf,
-        prepareFilename, rtfSanitizeHtml, rtfSanitizePlain, stripHtml,
-        stripRtf, validateHtml
+        _CHARSET_FALLBACKS, addNumToDir, addNumToZipDir, createZipOpen,
+        decodeRfc2047, findWk, htmlSanitize, inputToBytes, inputToString,
+        isEncapsulatedRtf, prepareFilename, rtfSanitizeHtml, rtfSanitizePlain,
+        stripHtml, stripRtf, validateHtml
     )
 
 
@@ -59,15 +59,6 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 _RFC2047_WORD = re.compile(r'=\?[^?]+\?[bBqQ]\?[^?]*\?=')
-
-# Encodings to try when a declared charset fails, keyed by normalised charset name.
-# GBK is a strict superset of GB2312 and accepts the ASCII-range second bytes that
-# GB2312 rejects, so real-world GB2312-labelled headers often decode correctly as GBK.
-_CHARSET_FALLBACKS: Dict[str, Tuple[str, ...]] = {
-    'gb2312': ('gbk', 'cp936'),
-    'gb_2312': ('gbk', 'cp936'),
-    'gb_2312-80': ('gbk', 'cp936'),
-}
 
 
 def _fix_encoded_word(m: re.Match) -> str:
