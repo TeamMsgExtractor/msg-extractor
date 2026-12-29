@@ -4,6 +4,7 @@ __all__ = [
     'WkTests'
 ]
 
+import base64
 import http.server
 import io
 import socketserver
@@ -12,12 +13,12 @@ import unittest
 
 import pypdf
 
-#from pathlib import Path
-
 from .constants import WK_PATH
 from extract_msg.msg_classes.message_base import MessageBase
 from extract_msg.utils import stripHtml
 
+
+_QT = '"'
 
 class LoopbackHandler(http.server.BaseHTTPRequestHandler):
     requests_seen: list[str] = []
@@ -199,6 +200,47 @@ class WkTests(unittest.TestCase):
                     ).encode(),
                 ),
                 (
+                    "css-embedded",
+                    (
+                        f'<html><head>'
+                        f'<link rel="stylesheet" href="data:text/css,@import url(http://127.0.0.1:{port}/ssrf-text-css);body{{color:red}}">'
+                        f'<link rel="stylesheet" href="data:text/css;base64,{base64.b64encode(f"@import {_QT}http://127.0.0.1:{port}/ssrf-css-embedded-64{_QT}; b {{color:blue}}".encode()).decode()}">'
+                        f'</head><body>x<b>y</b></body></html>'
+                    )
+                ),
+                (
+                    "html-embedded",
+                    (
+                        f'<html><head>'
+                        f'<object data="data:text/html,<img src=\'http://127.0.0.1:{port}/ssrf-html-embedded\'>"></object>'
+                        f'</head><body>x<b>y</b></body></html>'
+                    )
+                ),
+                (
+                    "html-embedded-64",
+                    (
+                        f'<html><head>' +
+                        '<object data="data:text/html;base64,{}"></object>'.format(
+                            base64.b64encode(f'<object data="data:text/html,<img src=\'http://127.0.0.1:{port}/ssrf-html-embedded-64\'>"></object>'.encode()).decode()
+                        ) +
+                        f'</head><body>x<b>y</b></body></html>'
+                    )
+                ),
+                (
+                    "xlink-embedded",
+                    (
+                        f'<html><body>'
+                        f'<img src="data:image/svg+xml;base64,' +
+                        base64.b64encode(
+                            f"""<?xml version="1.0"?>
+                                <document xmlns="http://example.org/xmlns/2002/document" xmlns:xlink="http://www.w3.org/1999/xlink">
+                                <image xlink:href="http://127.0.0.1:{port}/ssrf-svg-embedded">
+                                </document>""".encode()
+                        ).decode() +
+                        f'"></body></html>  '
+                    )
+                ),
+                (
                     "mangled",
                     (
                         f'<html><body>'
@@ -245,7 +287,7 @@ def run_vector(label: str, html: bytes, port: int, handler_cls) -> dict:
     probe = object.__new__(ProbeMessage)
     probe.html = html
     try:
-        pdf = probe.getSavePdfBody(WK_PATH)
+        pdf = probe.getSavePdfBody(WK_PATH, wkAllowExternalFiles=False)
     except Exception as e:
         # We need to set these no matter what, because even an exception could possibly mean a data leak.
         return {
