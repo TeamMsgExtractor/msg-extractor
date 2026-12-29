@@ -1,3 +1,6 @@
+**0.60.1**
+* [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-hcg2-9j6v-8c9f](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-hcg2-9j6v-8c9f)] Fixed an issue where all SSRF mitigation strategies would not be applied to embedded streams of CSS and HTML data using that `data:text/...` format. Embedded HTML is given a grace of 1 level of recursion before being considered malicious and being stripped unconditionally while using the option to strip links.
+
 **0.60.0**
 * [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-p4gr-x7v8-82g9](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-p4gr-x7v8-82g9)] Fixed an issue that would cause some tags to be missed while decomposing them due to modifying a list being iterated.
 * [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-qcr5-6gfh-8x88](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-qcr5-6gfh-8x88)] Added meta refresh detection and removal to HTML safeguards.

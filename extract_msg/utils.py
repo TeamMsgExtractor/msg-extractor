@@ -50,6 +50,7 @@ __all__ = [
 
 
 import argparse
+import base64
 import collections
 import copy
 import datetime
@@ -67,6 +68,7 @@ import re
 import shutil
 import struct
 import sys
+import warnings
 import weakref
 import zipfile
 
@@ -77,7 +79,7 @@ import tzlocal
 
 from html import escape as htmlEscape
 from typing import (
-        Any, AnyStr, Callable, Dict, Iterable, List, Optional, Sequence,
+        Any, AnyStr, Callable, cast, Dict, Iterable, List, Optional, Sequence,
         SupportsBytes, TypeVar, TYPE_CHECKING, Union
     )
 
@@ -1026,11 +1028,13 @@ def setupLogging(defaultPath = None, defaultLevel = logging.WARN, logfile = None
     return True
 
 
-def stripHtml(htmlBody: bytes, stripExternalLinks = True) -> bytes:
+def stripHtml(htmlBody: Union[bytes, str], stripExternalLinks: bool = True, _r: bool = False) -> bytes:
     """
     Strips HTML to make it more secure.
     """
-    bs = bs4.BeautifulSoup(htmlBody, 'html.parser')
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', category=bs4.XMLParsedAsHTMLWarning)
+        bs = bs4.BeautifulSoup(htmlBody, 'html.parser')
 
     for tag in bs.find_all(True):
         # We need to check tag.name is valid just in case we end up
@@ -1057,10 +1061,65 @@ def stripHtml(htmlBody: bytes, stripExternalLinks = True) -> bytes:
                 if tag.get('srcset'):
                     tag['srcset'] = ''
                 for attr in ('href', 'src', 'data', 'poster', 'background', 'xlink:href'):
-                    if attr == 'data' and tag.name.lower() != 'object':
-                        continue
-                    if isExternalUrl(tag.get(attr, '')):
+                    tagAttr = cast(str, tag.get(attr, ''))
+                    # I don't actually remember why this was excluded, but it
+                    # needs to be handled with everything else, so...
+                    #if attr == 'data' and tag.name.lower() != 'object':
+                    #    continue
+                    if isExternalUrl(tagAttr):
                          tag[attr] = ''
+                    # These are special cases because we need to see if it is
+                    # html or CSS data and handle it if it is. Frankly I don't
+                    # think there is a legitimate use case for embedded HTML so
+                    # I want to just say it's malicious and call it a day, but
+                    # I will allow exactly one layer of this. If the data
+                    # attempts to recurse like this again it will be stripped.
+                    elif _r and tagAttr.startswith('data:text'):
+                        # Nope, malicious, get rid of it.
+                        tag[attr] = ''
+                    elif tagAttr.startswith('data:text/html'):
+                        if tagAttr.startswith('data:text/html;base64,'):
+                            # Decode the base64 first.
+                            htmlData = base64.b64decode(tagAttr[22:])
+                        else:
+                            htmlData = tagAttr[15:]
+
+                        data = stripHtml(htmlData, stripExternalLinks, True)
+
+                        if tagAttr.startswith('data:text/html;base64,'):
+                            b64 = base64.b64encode(data)
+                            tag[attr] = f'data:text/html;base64,{b64.decode()}'
+                        else:
+                            tag[attr] = 'data:text/html,' + data.decode('utf-8')
+                    elif tagAttr.startswith('data:text/css'):
+                        if tagAttr.startswith('data:text/css;base64,'):
+                            # Decode the base64 first.
+                            cssData = base64.b64decode(tagAttr[21:]).decode('utf-8')
+                        else:
+                            cssData = tagAttr[14:]
+
+                        cssData = patchCss(cssData)
+
+                        if tagAttr.startswith('data:text/css;base64,'):
+                            b64 = base64.b64encode(cssData.encode('utf-8'))
+                            tag[attr] = f'data:text/css;base64,{b64.decode()}'
+
+                        else:
+                            tag[attr] = 'data:text/css,' + cssData
+                    elif tagAttr.startswith('data:image/svg+xml'):
+                        if tagAttr.startswith('data:image/svg+xml;base64,'):
+                            # Decode the base64 first.
+                            htmlData = base64.b64decode(tagAttr[26:])
+                        else:
+                            htmlData = tagAttr[19:]
+
+                        data = stripHtml(htmlData, stripExternalLinks, True)
+
+                        if tagAttr.startswith('data:image/svg+xml;base64,'):
+                            b64 = base64.b64encode(data)
+                            tag[attr] = f'data:image/svg+xml;base64,{b64.decode()}'
+                        else:
+                            tag[attr] = 'data:image/svg+xml,' + data.decode('utf-8')
 
     # SECURITY: Last step, we need to go over all of the css data to ensure
     # no tracking images ONLY if images are disabled.
