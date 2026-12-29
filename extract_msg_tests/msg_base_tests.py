@@ -157,3 +157,20 @@ class MSGBaseTests(unittest.TestCase):
             with self.subTest('Test no standard violation (multiple string no null)'):
                 with self.assertLogs(msgLogger, logging.ERROR):
                     msg.getMultipleString('__substg1.0_F003')
+
+    def testStringStreamStripsTrailingNulls(self):
+        """
+        Tests that string streams terminated with null characters do not
+        return those characters as part of the string.
+        """
+        from unittest import mock
+
+        with openMsg(TEST_FILE_DIR / 'unicode.msg') as msg:
+            for raw, expected in (
+                    ('image.png\x00'.encode('utf-16-le'), 'image.png'),
+                    ('image/png\x00\x00'.encode('utf-16-le'), 'image/png'),
+                    ('plain'.encode('utf-16-le'), 'plain'),
+                    (b'', ''),
+                    ):
+                with mock.patch.object(type(msg), 'getStream', return_value = raw):
+                    self.assertEqual(msg.getStringStream('__substg1.0_3001'), expected)
