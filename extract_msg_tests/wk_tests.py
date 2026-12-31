@@ -209,6 +209,15 @@ class WkTests(unittest.TestCase):
                     )
                 ),
                 (
+                    "css-double-embedded",
+                    (
+                        f'<html><head>'
+                        f'<link rel="stylesheet" href="data:text/css,@import url(http://127.0.0.1:{port}/ssrf-text-css2);body{{color:red}}">'
+                        f'<link rel="stylesheet" href="data:text/css,@import url(data:text/css;base64,{base64.b64encode(f"@import {_QT}http://127.0.0.1:{port}/ssrf-css-embedded-64-2{_QT}; b {{color:blue}}".encode()).decode()});">'
+                        f'</head><body>x<b>y</b></body></html>'
+                    )
+                ),
+                (
                     "html-embedded",
                     (
                         f'<html><head>'
@@ -220,8 +229,8 @@ class WkTests(unittest.TestCase):
                     "html-embedded-64",
                     (
                         f'<html><head>' +
-                        '<object data="data:text/html;base64,{}"></object>'.format(
-                            base64.b64encode(f'<object data="data:text/html,<img src=\'http://127.0.0.1:{port}/ssrf-html-embedded-64\'>"></object>'.encode()).decode()
+                        '<object data="DATA:text/html;base64,{}"></object>'.format(
+                            base64.b64encode(f'<object data="\x19data:text/html,<img src=\'http://127.0.0.1:{port}/ssrf-html-embedded-64\'>"></object>'.encode()).decode()
                         ) +
                         f'</head><body>x<b>y</b></body></html>'
                     )

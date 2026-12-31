@@ -27,12 +27,14 @@ __all__ = [
     'htmlSanitize',
     'inputToBytes',
     'inputToString',
+    'isCssDataUri',
     'isEncapsulatedRtf',
     'isExternalUrl',
     'makeWeakRef',
     'parseType',
     'patchCss',
     'prepareFilename',
+    'prepURI',
     'roundUp',
     'rtfSanitizeHtml',
     'rtfSanitizePlain',
@@ -654,6 +656,10 @@ def inputToString(bytesInputVar: Optional[Union[str, bytes]], encoding: str) -> 
         raise ConversionError('Cannot convert to str type.')
 
 
+def isCssDataUri(inp: str) -> bool:
+    return prepURI(inp.lower()).startswith('data:text/css')
+
+
 def isEncapsulatedRtf(inp: bytes) -> bool:
     """
     Checks if the RTF data has encapsulated HTML.
@@ -676,7 +682,7 @@ def isExternalUrl(value: Optional[str]) -> bool:
     """
     if not value:
         return False
-    normalized = constants.re.EXTERNAL_URL_IGNORED_CHARS.sub('', value)
+    normalized = prepURI(value)
     # Normally we would just check "http://" or "https://" but a lot of systems
     # support frankly ridiculous variations like "http:" or even just "://".
     return normalized.lower().startswith(('http', ':', '/', '\\'))
@@ -852,7 +858,7 @@ def parseType(_type: int, stream: Union[int, bytes], encoding: str, extras: Sequ
     return value
 
 
-def patchCss(cssData: str) -> str:
+def patchCss(cssData: str, _r: bool = False) -> str:
     stylesheet = tinycss2.parse_stylesheet(cssData)
     if stylesheet and stylesheet[0].type == 'error' and stylesheet[0].kind == 'invalid':
         # Attempt to parse as just a style modifier.
@@ -867,6 +873,30 @@ def patchCss(cssData: str) -> str:
         elif item.type == 'url' and isExternalUrl(item.value):
             item.value = ''
             item.representation = 'url("")'
+        elif item.type in ('url', 'string') and isCssDataUri(item.value):
+            if _r:
+                val = ''
+            else:
+                uri = prepURI(item.value)
+                if uri.lower().startswith('data:text/css;base64,'):
+                    embeddedCss = base64.b64decode(uri[21:]).decode('utf-8')
+                else:
+                    embeddedCss = uri[14:]
+
+                patched = patchCss(embeddedCss, True)
+
+                if uri.lower().startswith('data:text/css;base64,'):
+                    val = 'data:text/css;base64,'
+                    val += base64.b64encode(patched.encode('utf-8')).decode()
+                else:
+                    val = 'data:text/css,' + patched
+            if item.type == 'url':
+                rep = 'url("{val}")'
+            else:
+                rep = '"{val}"'
+
+            item.value = val
+            item.representation = rep
         else:
             if hasattr(item, 'prelude') and item.prelude:
                 queue.extend(item.prelude)
@@ -885,6 +915,13 @@ def prepareFilename(filename: str) -> str:
     """
     # I would use re here, but it tested to be slightly slower than this.
     return ''.join(i for i in filename if i not in r'\/:*?"<>|' + '\x00').strip()
+
+
+def prepURI(inp: str) -> str:
+    """
+    Prepares a URI for checking.
+    """
+    return constants.re.EXTERNAL_URL_IGNORED_CHARS.sub('', inp)
 
 
 def roundUp(inp: int, mult: int) -> int:
@@ -1061,7 +1098,8 @@ def stripHtml(htmlBody: Union[bytes, str], stripExternalLinks: bool = True, _r: 
                 if tag.get('srcset'):
                     tag['srcset'] = ''
                 for attr in ('href', 'src', 'data', 'poster', 'background', 'xlink:href'):
-                    tagAttr = cast(str, tag.get(attr, ''))
+                    tagAttr = prepURI(cast(str, tag.get(attr, '')))
+                    tagAttrL = tagAttr.lower()
                     # I don't actually remember why this was excluded, but it
                     # needs to be handled with everything else, so...
                     #if attr == 'data' and tag.name.lower() != 'object':
@@ -1074,11 +1112,11 @@ def stripHtml(htmlBody: Union[bytes, str], stripExternalLinks: bool = True, _r: 
                     # I want to just say it's malicious and call it a day, but
                     # I will allow exactly one layer of this. If the data
                     # attempts to recurse like this again it will be stripped.
-                    elif _r and tagAttr.startswith('data:text'):
+                    elif _r and tagAttrL.startswith('data:text'):
                         # Nope, malicious, get rid of it.
                         tag[attr] = ''
-                    elif tagAttr.startswith('data:text/html'):
-                        if tagAttr.startswith('data:text/html;base64,'):
+                    elif tagAttrL.startswith('data:text/html'):
+                        if tagAttrL.startswith('data:text/html;base64,'):
                             # Decode the base64 first.
                             htmlData = base64.b64decode(tagAttr[22:])
                         else:
@@ -1086,13 +1124,13 @@ def stripHtml(htmlBody: Union[bytes, str], stripExternalLinks: bool = True, _r: 
 
                         data = stripHtml(htmlData, stripExternalLinks, True)
 
-                        if tagAttr.startswith('data:text/html;base64,'):
+                        if tagAttrL.startswith('data:text/html;base64,'):
                             b64 = base64.b64encode(data)
                             tag[attr] = f'data:text/html;base64,{b64.decode()}'
                         else:
                             tag[attr] = 'data:text/html,' + data.decode('utf-8')
-                    elif tagAttr.startswith('data:text/css'):
-                        if tagAttr.startswith('data:text/css;base64,'):
+                    elif tagAttrL.startswith('data:text/css'):
+                        if tagAttrL.startswith('data:text/css;base64,'):
                             # Decode the base64 first.
                             cssData = base64.b64decode(tagAttr[21:]).decode('utf-8')
                         else:
@@ -1100,14 +1138,14 @@ def stripHtml(htmlBody: Union[bytes, str], stripExternalLinks: bool = True, _r: 
 
                         cssData = patchCss(cssData)
 
-                        if tagAttr.startswith('data:text/css;base64,'):
+                        if tagAttrL.startswith('data:text/css;base64,'):
                             b64 = base64.b64encode(cssData.encode('utf-8'))
                             tag[attr] = f'data:text/css;base64,{b64.decode()}'
 
                         else:
                             tag[attr] = 'data:text/css,' + cssData
-                    elif tagAttr.startswith('data:image/svg+xml'):
-                        if tagAttr.startswith('data:image/svg+xml;base64,'):
+                    elif tagAttrL.startswith('data:image/svg+xml'):
+                        if tagAttrL.startswith('data:image/svg+xml;base64,'):
                             # Decode the base64 first.
                             htmlData = base64.b64decode(tagAttr[26:])
                         else:
@@ -1115,7 +1153,7 @@ def stripHtml(htmlBody: Union[bytes, str], stripExternalLinks: bool = True, _r: 
 
                         data = stripHtml(htmlData, stripExternalLinks, True)
 
-                        if tagAttr.startswith('data:image/svg+xml;base64,'):
+                        if tagAttrL.startswith('data:image/svg+xml;base64,'):
                             b64 = base64.b64encode(data)
                             tag[attr] = f'data:image/svg+xml;base64,{b64.decode()}'
                         else:
