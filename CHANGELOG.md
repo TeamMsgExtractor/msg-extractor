@@ -1,3 +1,6 @@
+**0.60.2**
+* [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-hcg2-9j6v-8c9f](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-hcg2-9j6v-8c9f)] [[Advisory GHSA-gwm8-jx8g-qv83](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-gwm8-jx8g-qv83)] Correctly patched GHSA-hcg2-9j6v-8c9f by ensuring that the comparisons are no longer case-sensitive, and CSS embedded into an `@import` URL will properly be handled.
+
 **0.60.1**
 * [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-hcg2-9j6v-8c9f](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-hcg2-9j6v-8c9f)] Fixed an issue where all SSRF mitigation strategies would not be applied to embedded streams of CSS and HTML data using that `data:text/...` format. Embedded HTML is given a grace of 1 level of recursion before being considered malicious and being stripped unconditionally while using the option to strip links.
 
