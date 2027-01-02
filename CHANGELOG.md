@@ -1,3 +1,6 @@
+**0.60.3**
+* [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-hcg2-9j6v-8c9f](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-hcg2-9j6v-8c9f)] [[Advisory GHSA-3x3m-43p2-gmxj](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-3x3m-43p2-gmxj)] Corrected an oversight where URL encoded data provided to a `data:text/...` section would not be decoded before attempting to patch it, leading to it not being patched correctly.
+
 **0.60.2**
 * [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-hcg2-9j6v-8c9f](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-hcg2-9j6v-8c9f)] [[Advisory GHSA-gwm8-jx8g-qv83](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-gwm8-jx8g-qv83)] Correctly patched GHSA-hcg2-9j6v-8c9f by ensuring that the comparisons are no longer case-sensitive, and CSS embedded into an `@import` URL will properly be handled.
 

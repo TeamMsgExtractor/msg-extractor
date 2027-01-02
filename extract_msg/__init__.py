@@ -11,7 +11,7 @@ https://github.com/TeamMsgExtractor/msg-extractor
 
 # --- LICENSE.txt --------------------------------------------------------------
 #
-#    Copyright 2013-2026 Matthew Walker and Destiny Peterson
+#    Copyright 2013-2027 Matthew Walker and Destiny Peterson
 #
 #    This program is free software: you can redistribute it and/or modify
 #    it under the terms of the GNU General Public License as published by
@@ -27,8 +27,8 @@ https://github.com/TeamMsgExtractor/msg-extractor
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 __author__ = 'Destiny Peterson & Matthew Walker'
-__date__ = '2026-12-30'
-__version__ = '0.60.2'
+__date__ = '2027-01-01'
+__version__ = '0.60.3'
 
 __all__ = [
     # Modules:

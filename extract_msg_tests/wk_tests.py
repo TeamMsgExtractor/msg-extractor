@@ -208,6 +208,16 @@ class WkTests(unittest.TestCase):
                         f'</head><body>x<b>y</b></body></html>'
                     )
                 ),
+                # Wkhtmltopdf doesn't seem to recognize this one, but others
+                # might.
+                (
+                    "css-embedded-quote",
+                    (
+                        f'<html><head>'
+                        f'<link rel="stylesheet" href="data:text/css,%40import%20url(http://127.0.0.1:{port}/ssrf-text-css);">'
+                        f'</head><body>x<b>y</b></body></html>'
+                    )
+                ),
                 (
                     "css-double-embedded",
                     (
