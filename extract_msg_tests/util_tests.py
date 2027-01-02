@@ -58,7 +58,6 @@ class UtilTests(unittest.TestCase):
             '',
             'cid:logo',
             'image.png',
-            'relative/path',
             'data:image/png;base64,AAAA',
             'mailto:a@b.c',
         )

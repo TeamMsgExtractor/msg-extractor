@@ -97,6 +97,14 @@ class WkTests(unittest.TestCase):
                     ).encode(),
                 ),
                 (
+                    "img-ftp",
+                    (
+                        f'<html><body>'
+                        f'<img src="ftp://127.0.0.1:{port}/ssrf-img-ftp">'
+                        f'</body></html>'
+                    ).encode(),
+                ),
+                (
                     "xlink",
                     (
                         f'<html><body>'

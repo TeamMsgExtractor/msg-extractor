@@ -27,8 +27,8 @@ https://github.com/TeamMsgExtractor/msg-extractor
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 __author__ = 'Destiny Peterson & Matthew Walker'
-__date__ = '2027-01-01'
-__version__ = '0.60.3'
+__date__ = '2027-01-02'
+__version__ = '0.60.4'
 
 __all__ = [
     # Modules:
