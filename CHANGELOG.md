@@ -1,3 +1,6 @@
+**0.60.4**
+* [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-q7wg-3pwq-p3jv](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-q7wg-3pwq-p3jv)] Disallow most URI schemes overzealously.
+
 **0.60.3**
 * [[Advisory GHSA-cxpg-prmv-g4pp](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-cxpg-prmv-g4pp)] [[Advisory GHSA-hcg2-9j6v-8c9f](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-hcg2-9j6v-8c9f)] [[Advisory GHSA-3x3m-43p2-gmxj](https://github.com/TeamMsgExtractor/msg-extractor/security/advisories/GHSA-3x3m-43p2-gmxj)] Corrected an oversight where URL encoded data provided to a `data:text/...` section would not be decoded before attempting to patch it, leading to it not being patched correctly.
 

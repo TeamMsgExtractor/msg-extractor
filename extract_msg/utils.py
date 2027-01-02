@@ -686,7 +686,13 @@ def isExternalUrl(value: Optional[str]) -> bool:
     normalized = prepURI(value)
     # Normally we would just check "http://" or "https://" but a lot of systems
     # support frankly ridiculous variations like "http:" or even just "://".
-    return normalized.lower().startswith(('http', ':', '/', '\\'))
+    if normalized.lower().startswith((':', '/', '\\')):
+        return True
+
+    if (match := re.search('^[a-zA-Z][0-9a-zA-Z+.\\-]+[:/\\\\]', normalized)) is not None:
+        return match.group().lower() not in ('data:', 'cid:', 'mailto:', 'tel:')
+
+    return False
 
 
 def makeWeakRef(obj: Optional[_T]) -> Optional[weakref.ReferenceType[_T]]:
